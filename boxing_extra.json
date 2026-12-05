@@ -1,6 +1,4 @@
 {
-  "_help": "Boxing fights the schedule (The Odds API) doesn't list. One line per fight: a, b = full names as on English Wikipedia, time = card start in UTC. The bot adds them to the app's Boxing tab on its next run. Delete a fight after it's over (or leave it: it's ignored a day later).",
-  "bouts": [
-    {"a": "Dmitry Bivol", "b": "Callum Smith", "time": "2026-12-12T19:00:00Z", "location": "UMMC Arena, Yekaterinburg, Russia"}
-  ]
+  "_help": "Boxing fights that neither schedule (The Odds API, ESPN) lists. One entry per fight: a, b = full names as on English Wikipedia, time = card start in UTC, location optional. Example: {\"a\": \"Dmitry Bivol\", \"b\": \"Callum Smith\", \"time\": \"2026-12-12T16:00:00Z\", \"location\": \"Yekaterinburg, Russia\"}. Entries over a day old are ignored.",
+  "bouts": []
 }
