@@ -6,11 +6,16 @@ the quiz only when he taps "Send quiz notification" (a pushRequests doc).
 
 Each request is marked as sent BEFORE sending, so a request can never go out
 twice, even if two runs overlap. Safety limits stop accidental spam.
-Runs every 5 minutes from .github/workflows/push.yml.
+Runs from .github/workflows/push.yml. GitHub's own timer only started it a
+few times a day (Dec 2026), so a run now stays on for WATCH_MINUTES and
+listens to Firestore live: a request is sent within seconds. When the time
+is up, the workflow starts the next run itself (the timer stays as a backup).
 """
 
 import json
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 MAX_ARTICLE_PUSHES_PER_DAY = 5
@@ -113,11 +118,54 @@ def quiz(db, now):
             print(f"  quiz notification FAILED {type(e).__name__}")
 
 
-def main():
-    db = _client()
+WATCH_MINUTES = int(os.environ.get("WATCH_MINUTES", "0"))  # 0 = check once and stop
+SAFETY_CHECK = 600  # seconds: full check even without a live signal
+NEXT_RUN_FLAG = "/tmp/push_next_run"
+
+
+def check(db):
     now = datetime.now(timezone.utc)
     articles(db, now)
     quiz(db, now)
+
+
+def watch(db):
+    """Listen for new requests (Firestore pushes changes to us, so nothing is
+    re-read while it's quiet) and send each one within seconds."""
+    wake = threading.Event()
+
+    def changed(_docs, _changes, _read_time):
+        wake.set()
+
+    watches = [
+        db.collection("articles").where("notifyRequested", "==", True).on_snapshot(changed),
+        db.collection("pushRequests").where("sent", "==", False).on_snapshot(changed),
+    ]
+    deadline = time.time() + WATCH_MINUTES * 60
+    print(f"watching for requests for {WATCH_MINUTES} min")
+    try:
+        while time.time() < deadline:
+            wake.wait(timeout=min(SAFETY_CHECK, max(1, deadline - time.time())))
+            wake.clear()
+            try:
+                check(db)
+            except Exception as e:  # keep listening
+                print(f"  check failed: {type(e).__name__}")
+    finally:
+        for w in watches:
+            try:
+                w.unsubscribe()
+            except Exception:
+                pass
+    with open(NEXT_RUN_FLAG, "w") as fh:
+        fh.write("1")
+
+
+def main():
+    db = _client()
+    check(db)
+    if WATCH_MINUTES > 0:
+        watch(db)
     print("push requests: done")
 
 
