@@ -363,135 +363,6 @@ def odds_bouts(state, force=False):
     return bouts
 
 
-# ---------------------------------------------------------------- schedule 2: ESPN
-# The Odds API only lists fights that (mostly Western) bookmakers take bets
-# on, so cards in Russia, Kazakhstan, Ghana, Japan... are often missing. ESPN's
-# public boxing schedule page lists title cards worldwide. Only who fights whom,
-# the date and the place are taken; ESPN gives no times, so the card time is
-# an estimate from the country (marked "timeTbc", no "card starting" alert).
-ESPN_URL = "https://www.espn.com/boxing/story/_/id/12508267/boxing-schedule"
-_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
-                                         "sep", "oct", "nov", "dec"), 1)}
-_US = ("Alabama", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Florida", "Georgia",
-       "Hawaii", "Illinois", "Indiana", "Kentucky", "Louisiana", "Maryland", "Massachusetts", "Michigan",
-       "Minnesota", "Mississippi", "Missouri", "Nevada", "New Jersey", "New Mexico", "New York",
-       "North Carolina", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Tennessee", "Texas", "Utah",
-       "Virginia", "Washington", "Wisconsin", "D.C.", "USA", "United States")
-# Card start in UTC by place (rough: most cards are timed for UK or US TV).
-_PLACE_HOUR = [
-    (("Puerto Rico", "Mexico", "Canada") + _US, 1),            # next day 01:00 UTC (~8 pm US Eastern)
-    (("Japan", "Philippines", "China", "Korea", "Thailand", "Australia", "New Zealand", "Indonesia"), 9),
-    (("Kazakhstan", "Uzbekistan", "India"), 14),
-    (("Russia",), 16),
-    (("Saudi Arabia", "United Arab Emirates", "Qatar", "Bahrain", "Kuwait", "Egypt"), 17),
-]
-
-
-# Places ESPN writes without a country (else a bare city = a big US city).
-_CITY_COUNTRY = {"Tokyo": "Japan", "Osaka": "Japan", "Yokohama": "Japan", "Saitama": "Japan",
-                 "Nagoya": "Japan", "Kobe": "Japan", "Manila": "Philippines", "Riyadh": "Saudi Arabia",
-                 "Jeddah": "Saudi Arabia", "Dubai": "United Arab Emirates", "Abu Dhabi": "United Arab Emirates",
-                 "Moscow": "Russia", "London": "England", "Paris": "France", "Sydney": "Australia",
-                 "Melbourne": "Australia", "Brisbane": "Australia", "Astana": "Kazakhstan", "Almaty": "Kazakhstan"}
-
-
-def _espn_start(day, place):
-    if "," in place:
-        country = place.split(",")[-1].strip()
-    else:
-        country = _CITY_COUNTRY.get(place.strip(), "USA")
-    for names, hour in _PLACE_HOUR:
-        if country in names:
-            if hour == 1:
-                return day + timedelta(days=1, hours=1)
-            return day + timedelta(hours=hour)
-    return day + timedelta(hours=18)  # UK, Europe, Africa
-
-
-def _espn_day(mon, num, today):
-    """Month + day -> the date nearest to now (the page spans the year end)."""
-    best = None
-    for year in (today.year - 1, today.year, today.year + 1):
-        try:
-            d = datetime(year, mon, num, tzinfo=timezone.utc)
-        except ValueError:
-            continue
-        if best is None or abs((d - today).days) < abs((best - today).days):
-            best = d
-    return best
-
-
-def espn_groups(html, today=None):
-    """[{"day", "place", "start", "bouts": [{"a", "b"}]}] from ESPN's schedule page."""
-    today = today or now_utc()
-    soup = BeautifulSoup(html or "", "html.parser")
-    out = []
-    for h in soup.find_all("h3"):
-        m = re.match(r"^\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})\s*:\s*(.+?)\s*(?:\(([^)]*)\))?\s*$",
-                     h.get_text(" ", strip=True))
-        if not m or m.group(1).lower() not in _MONTHS:
-            continue
-        day = _espn_day(_MONTHS[m.group(1).lower()], int(m.group(2)), today)
-        if not day:
-            continue
-        place = m.group(3).strip()
-        ul = h.find_next_sibling()
-        if ul is None or ul.name not in ("ul", "ol"):
-            continue
-        bouts = []
-        for li in ul.find_all("li"):
-            text = li.get_text(" ", strip=True)
-            text = re.sub(r"^\s*title fight\s*:\s*", "", text, flags=re.I)
-            bm = re.match(r"^(.+?)\s+vs\.?\s+(.+?)(?:,|$)", text)
-            if not bm:
-                continue
-            a, b = bm.group(1).strip(), bm.group(2).strip()
-            if "tba" in (a + " " + b).lower() or "opponent" in b.lower():
-                continue
-            bouts.append({"a": a, "b": b})
-        if bouts:
-            out.append({"day": day, "place": place, "start": _espn_start(day, place), "bouts": bouts})
-    return out
-
-
-def espn_bouts():
-    """Upcoming cards from ESPN (None if the page can't be read)."""
-    try:
-        r = requests.get(ESPN_URL, timeout=30, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                          "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
-            "Accept-Language": "en-US,en;q=0.9"})
-        r.raise_for_status()
-        groups = espn_groups(r.text)
-    except Exception as e:
-        say(f"schedule 2 (ESPN) failed ({type(e).__name__}), skipped")
-        return None
-    now = now_utc()
-    groups = [g for g in groups if g["start"] > now - timedelta(hours=6) and g["day"] < now + timedelta(days=120)]
-    say(f"schedule 2 (ESPN): {len(groups)} upcoming cards, {sum(len(g['bouts']) for g in groups)} bouts")
-    return groups
-
-
-def espn_cards(groups, skip_ids, state, champs):
-    """Cards for ESPN listings the main schedule doesn't have. A card whose
-    main event is already listed is skipped (the other source has its time)."""
-    cards = []
-    for g in groups or []:
-        ids = [bout_id(b["a"], b["b"]) for b in g["bouts"]]
-        if ids[0] in skip_ids:
-            continue
-        # Keep ESPN's order (main event first): one minute apart, newest first.
-        todo = [{"a": b["a"], "b": b["b"], "time": g["start"] - timedelta(minutes=k)}
-                for k, b in enumerate(g["bouts"]) if bout_id(b["a"], b["b"]) not in skip_ids]
-        for c in build_cards(todo, state, champs):
-            c["start"] = g["start"]
-            c["location"] = g["place"]
-            c["timeTbc"] = True
-            cards.append(c)
-            skip_ids |= {f["id"] for f in c["fights"]}
-    return cards
-
-
 EXTRA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "boxing_extra.json")
 
 
@@ -1406,7 +1277,7 @@ def send_alerts(cards, new_results, state):
         if not start or not main:
             continue
         key = f"start:{c['id']}"
-        if c.get("timeTbc"):  # estimated time (ESPN gives none): no "starting now" alert
+        if c.get("timeTbc"):  # time not confirmed: no "starting now" alert
             continue
         if key not in sent and big_card(main) and start - timedelta(minutes=10) <= now <= start + timedelta(hours=3):
             try:
@@ -1485,18 +1356,7 @@ def main():
     else:  # schedule not re-checked this run: keep the upcoming cards we have
         new_cards = [c for c in old if (_as_dt(c.get("start")) or now_utc()) > now_utc()]
     listed = {f["id"] for c in new_cards for f in c.get("fights") or []}
-    # Hand-added fights first (their time is the one we chose), then ESPN.
     new_cards += extra_cards(extra, listed, state, champs)
-    listed = {f["id"] for c in new_cards for f in c.get("fights") or []}
-    espn_last = _as_dt(state.get("espnAt"))
-    if bouts is not None or force or not espn_last or now_utc() - espn_last >= ODDS_EVERY:  # every 6 h
-        state["espnAt"] = now_utc().isoformat()
-        groups = espn_bouts()
-        if groups is None:  # ESPN unreachable: keep the ESPN cards we already have
-            new_cards += [c for c in old if c.get("timeTbc") and (_as_dt(c.get("start")) or now_utc()) > now_utc()
-                          and not any(f["id"] in listed for f in c.get("fights") or [])]
-        else:
-            new_cards += espn_cards(groups, listed, state, champs)
     new_cards.sort(key=lambda c: _as_dt(c["start"]))
     cards = merge_cards(old, new_cards)
     if MODE != "fightnight":  # daily reads of the champions' pages: not during fight nights

@@ -1,4 +1,6 @@
 {
-  "_help": "Boxing fights that neither schedule (The Odds API, ESPN) lists. One entry per fight: a, b = full names as on English Wikipedia, time = card start in UTC, location optional. Example: {\"a\": \"Dmitry Bivol\", \"b\": \"Callum Smith\", \"time\": \"2026-12-12T16:00:00Z\", \"location\": \"Yekaterinburg, Russia\"}. Entries over a day old are ignored.",
-  "bouts": []
+  "_help": "Boxing fights the schedule (The Odds API) doesn't list, e.g. cards in Russia, Asia or Africa. One entry per fight: a, b = full names as on English Wikipedia, time = card start in UTC, location optional. Fights on the same card: same time. Entries over a day old are ignored.",
+  "bouts": [
+    {"a": "Dmitry Bivol", "b": "Callum Smith", "time": "2026-12-12T16:00:00Z", "location": "UMMC Arena, Yekaterinburg, Russia"}
+  ]
 }
