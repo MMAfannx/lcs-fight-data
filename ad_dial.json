@@ -1,0 +1,14 @@
+{
+  "_help": "The app's ad dial (Firestore meta/adConfig). Pushing a change to this file applies it within a minute (workflow 'Ad dial'); apps pick it up within ~3 hours. Step plan after Dec 10: week 1 banner only; then one step a week while CTR stays ~1-2% (above 3%: step back).",
+  "bannerOn": true,
+  "inlineEvery": 0,
+  "inlineMax": 0,
+  "endAd": false,
+  "interstitialOn": false,
+  "interstitialGapMin": 60,
+  "interstitialPerDay": 1,
+  "firstAdHours": 3,
+  "maxClicksPerDay": 1,
+  "clickCooldownHours": 48,
+  "statsOn": true
+}
