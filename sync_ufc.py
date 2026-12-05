@@ -3110,8 +3110,12 @@ def bdl_fill_results(start, fights):
 LIVE_MINUTES = int(os.environ.get("LIVE_MINUTES", "50"))
 MAIN_CARD_HOURS = 4  # main card length to keep inside one run
 # A run that starts up to this long before the prelims already stays on and
-# waits for them (GitHub's timer often skips hours on Saturday nights).
-LIVE_LEAD = timedelta(hours=2, minutes=30)
+# waits for them. GitHub's timer is unreliable: on Dec 5 2026 it started no
+# run between 10:51 and 16:08 UTC, missing a whole Riyadh card. So any run in
+# the 20 hours before an event stays on and keeps handing over to the next
+# run itself (STILL_LIVE_FLAG) until the card is finished.
+LIVE_LEAD = timedelta(hours=20)
+LIVE_IDLE_EVERY = 600  # seconds between checks while the prelims are still far off
 STILL_LIVE_FLAG = "/tmp/still_live"  # the workflow starts a new run when this exists
 _LIVE_NOW = []  # non-empty while live_watch runs: results seen now are fresh, so their time is the fight's end
 LIVE_EVERY = 60  # seconds between BALLDONTLIE checks during a live event
@@ -3138,7 +3142,13 @@ def live_watch(active):
         print(f"Live watch: handing over to a fresh run 15 min before the main card")
     rounds = 0
     while active and time.time() + LIVE_EVERY < deadline:
-        time.sleep(LIVE_EVERY)
+        # Far before the prelims: check every 10 minutes (cheap), then every minute.
+        soon = min(start for _, start in active) - PRELIMS_BEFORE - timedelta(minutes=30)
+        wait = LIVE_EVERY
+        if datetime.now(timezone.utc) < soon:
+            wait = max(LIVE_EVERY, min(LIVE_IDLE_EVERY, (soon - datetime.now(timezone.utc)).total_seconds(),
+                                       deadline - time.time() - LIVE_EVERY))
+        time.sleep(wait)
         rounds += 1
         _bdl_cache.clear()
         _bdl_live.clear()

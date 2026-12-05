@@ -21,6 +21,7 @@ so they can arrive some minutes after the final bell. Nothing is guessed: a
 fight without a result on Wikipedia simply stays "awaiting result".
 """
 import hashlib
+import json
 import os
 import re
 import sys
@@ -360,6 +361,60 @@ def odds_bouts(state, force=False):
             bouts.append({"a": a, "b": b, "time": when})
     say(f"schedule: {len(bouts)} upcoming boxing bouts listed")
     return bouts
+
+
+EXTRA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "boxing_extra.json")
+
+
+def extra_bouts(db):
+    """Fights added by hand, for cards The Odds API doesn't list (e.g. fights
+    in Russia). Two places, both optional, same shape:
+      boxing_extra.json in this repo, and Firestore meta/boxingExtra
+      {"bouts": [{"a": "Dmitry Bivol", "b": "Callum Smith",
+                  "time": "2026-12-12T19:00:00Z", "location": "..."}]}
+    "time" is UTC (the card's start). Past bouts (over a day old) are ignored."""
+    rows = []
+    try:
+        with open(EXTRA_FILE, encoding="utf-8") as fh:
+            rows += json.load(fh).get("bouts", [])
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        say(f"extra bouts file unreadable: {type(e).__name__}")
+    if db is not None:
+        try:
+            rows += (db.collection("meta").document("boxingExtra").get().to_dict() or {}).get("bouts", [])
+        except Exception as e:
+            say(f"extra bouts doc unreadable: {type(e).__name__}")
+    out, seen = [], set()
+    for r in rows:
+        a, b = (r.get("a") or "").strip(), (r.get("b") or "").strip()
+        when = _as_dt(r.get("time"))
+        if not (a and b and when) or now_utc() - when > timedelta(days=1):
+            continue
+        if bout_id(a, b) in seen:
+            continue
+        seen.add(bout_id(a, b))
+        out.append({"a": a, "b": b, "time": when, "location": (r.get("location") or "").strip()})
+    if out:
+        say(f"extra bouts added by hand: {len(out)}")
+    return out
+
+
+def extra_cards(extra, skip_ids, state, champs):
+    """Cards for the hand-added bouts (built on their own, so they never get
+    mixed into another card on the same night). Bouts the schedule already
+    lists are skipped."""
+    todo = [b for b in extra if bout_id(b["a"], b["b"]) not in skip_ids]
+    if not todo:
+        return []
+    cards = build_cards(todo, state, champs)
+    for c in cards:
+        loc = next((b["location"] for b in todo if b["location"]
+                    and any(f["id"] == bout_id(b["a"], b["b"]) for f in c["fights"])), "")
+        if loc:
+            c["location"] = loc
+    return cards
 
 
 def build_cards(bouts, state, champs):
@@ -1293,8 +1348,15 @@ def main():
     started = time.time()
     champs = sync_champions(db, state, force=force)
     bouts = odds_bouts(state, force=force)
-    cards = merge_cards(old, build_cards(bouts, state, champs)) if bouts is not None else \
-        merge_cards(old, [c for c in old if (_as_dt(c.get("start")) or now_utc()) > now_utc()])
+    extra = extra_bouts(db)
+    if bouts is not None:
+        new_cards = build_cards(bouts, state, champs)
+    else:  # schedule not re-checked this run: keep the upcoming cards we have
+        new_cards = [c for c in old if (_as_dt(c.get("start")) or now_utc()) > now_utc()]
+    listed = {f["id"] for c in new_cards for f in c.get("fights") or []}
+    new_cards += extra_cards(extra, listed, state, champs)
+    new_cards.sort(key=lambda c: _as_dt(c["start"]))
+    cards = merge_cards(old, new_cards)
     if MODE != "fightnight":  # daily reads of the champions' pages: not during fight nights
         cards = add_past(cards, past_cards(state, force=force))
     sync_profiles(db, state, force=force)
