@@ -7,6 +7,7 @@ Anything you edit by hand in the admin screen is never overwritten:
   - a start time you changed stays yours ("startLocked")
   - fights you edited stay yours; the bot only fills in missing results ("fightsLocked")
 """
+import fantasy
 import hashlib
 import json
 import os
@@ -5014,6 +5015,8 @@ def main():
 
     photo_map = load_photo_map(db) if db is not None else {}
     scored_any = False
+    fantasy_scored = []  # cards whose fantasy teams were scored this run
+    fantasy_odds = None  # fetched once, only if a card is in its fantasy window
     live = []  # events happening now, for live_watch
     for ev in events:
         fights = []
@@ -5137,6 +5140,19 @@ def main():
                 scored_any = True
         except Exception as e:
             print(f"  scoring failed: {e}")
+        if MODE != "backfill":
+            merged = {**old, **new}
+            try:
+                start_at = merged.get("start")
+                if start_at and start_at - fantasy.OPEN_BEFORE <= datetime.now(timezone.utc) < start_at:
+                    if fantasy_odds is None:
+                        fantasy_odds = fantasy.odds_chances(db)
+                    fantasy.update_fantasy(db, ref.id, merged, fantasy_odds)
+                if start_at and datetime.now(timezone.utc) - start_at > timedelta(hours=12):
+                    if fantasy.score_fantasy(db, ref.id, merged, season_of(start_at)):
+                        fantasy_scored.append(ref.id)
+            except Exception as e:
+                print(f"  fantasy failed: {type(e).__name__} {e}")
     try:
         live_watch(live)
     except Exception as e:
@@ -5165,6 +5181,11 @@ def main():
             yt_clips(db, fighters=run_fighters_now())
         except Exception as e:
             print(f"YouTube clips failed: {type(e).__name__}")
+    if db is not None and (fantasy_scored or (MODE == "fantasy_boards")):
+        try:
+            fantasy.build_fantasy_boards(db, clean_nickname, clean_fan_flag, fantasy_scored)
+        except Exception as e:
+            print(f"Fantasy boards failed: {type(e).__name__} {e}")
     if db is not None and (scored_any or run_fighters_now()):
         try:
             build_leaderboard(db)
