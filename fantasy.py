@@ -26,7 +26,7 @@ import requests
 
 BUDGET = 100
 TEAM_SIZE = 5
-OPEN_BEFORE = timedelta(days=6)        # fantasy opens this long before the main card
+OPEN_BEFORE = timedelta(days=7)        # fantasy opens this long before the main card
 LOCK_BEFORE = timedelta(hours=4)       # teams lock this long before the main card (prelims)
 BANDS = [(0.25, 12), (0.40, 16), (0.60, 20), (0.75, 24), (1.01, 28)]
 UNDERDOG_MAX = 16                      # price at or under this = underdog bonus on a win
