@@ -2896,6 +2896,23 @@ def pick_event_ref(db, name, start, fights):
     get scored), otherwise the one under the current name.
     """
     wanted = doc_id(name)
+    # Empty placeholder copies on the same day ("UFC Fight Night 296" before
+    # Wikipedia gave it its real name): delete them once the real card exists,
+    # and never save a placeholder next to a real card.
+    try:
+        day_docs = [s for s in db.collection("events")
+                    .where("start", ">=", start - timedelta(hours=12))
+                    .where("start", "<=", start + timedelta(hours=12)).stream()
+                    if s.id != wanted]
+    except Exception:
+        day_docs = []
+    if fights:
+        for s in day_docs:
+            if not (s.to_dict() or {}).get("fights") and not has_picks(db, s.id):
+                s.reference.delete()
+                print(f"  removed empty placeholder {s.id}")
+    elif any((s.to_dict() or {}).get("fights") for s in day_docs):
+        return None  # a placeholder of a card we already have
     same = find_same_event(db, start, fights) if fights else []
     if not same:
         return db.collection("events").document(wanted)
@@ -5036,6 +5053,9 @@ def main():
         except Exception as e:  # never let this stop the sync
             print(f"  duplicate check skipped: {e}")
             ref = db.collection("events").document(doc_id(ev["name"]))
+        if ref is None:
+            print("  skipped: empty placeholder of a card already saved")
+            continue
         snap = ref.get()
         old = snap.to_dict() if snap.exists else {}
         # Keep results we already saved (e.g. live ones from BALLDONTLIE) until
