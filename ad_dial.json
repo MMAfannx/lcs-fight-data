@@ -1,6 +1,6 @@
 {
-  "_help": "The app's ad dial (Firestore meta/adConfig). Pushing a change to this file applies it within a minute (workflow 'Ad dial'); apps pick it up within ~3 hours. Step plan after Dec 10: week 1 banner only; then one step a week while CTR stays ~1-2% (above 3%: step back).",
-  "bannerOn": true,
+  "_help": "The app's ad dial (Firestore meta/adConfig). Pushing a change to this file applies it within a minute (workflow 'Ad dial'); apps pick it up on their next start. Dec 12 2026: ALL ADS OFF by the owner's decision (protect his YouTube/AdSense eligibility; plan: non-Google ad network later).",
+  "bannerOn": false,
   "inlineEvery": 0,
   "inlineMax": 0,
   "endAd": false,
