@@ -1,6 +1,6 @@
 {
-  "_help": "The app's ad dial (Firestore meta/adConfig). Pushing a change to this file applies it within a minute (workflow 'Ad dial'); apps pick it up on their next start. Dec 12 2026: back to the safe level (bottom banner only, 1 tap/day per phone, 48 h pause) after a short switch-off; owner decided to keep low-risk banner ads.",
-  "bannerOn": true,
+  "_help": "The app's ad dial (Firestore meta/adConfig). Pushing a change to this file applies it within a minute (workflow 'Ad dial'); apps pick it up on their next start. Dec 14 2026: ALL GOOGLE ADS OFF by the owner's decision (protect his AdSense for his YouTube channel). Next: non-Google ads (AppLovin MAX without AdMob) in a later app update.",
+  "bannerOn": false,
   "inlineEvery": 0,
   "inlineMax": 0,
   "endAd": false,
